@@ -1,0 +1,27 @@
+# Model checkpoints
+checkpoints/
+checkpoints_lip6/
+
+# Training data
+data/
+
+# SLURM logs
+slurm_output/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Notebooks
+*.ipynb
+
+# Shell scripts
+*.sh
+
+# Config files
+*.json
+*.tsv
+
+# Docs
+*.md
