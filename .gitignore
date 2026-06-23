@@ -1,27 +1,41 @@
-# Model checkpoints
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# PyTorch checkpoints and large binaries
+*.pt
+*.pth
+*.ckpt
 checkpoints/
 checkpoints_lip6/
 
-# Training data
+# Data
 data/
-
-# SLURM logs
-slurm_output/
-
-# Python cache
-__pycache__/
-*.pyc
-*.pyo
-
-# Notebooks
-*.ipynb
-
-# Shell scripts
-*.sh
-
-# Config files
-*.json
+*.fasta
+*.fa
 *.tsv
 
-# Docs
-*.md
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# SLURM
+slurm_output/
+*.sh
+
+# Logs
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp
+
+# Local Claude config
+.claude/
