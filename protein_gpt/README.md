@@ -119,6 +119,7 @@ describes one independent training run.
 |-------|---------|-------------|
 | `time` | `"5:00:00"` | Wall-clock time limit passed to `#SBATCH --time`. |
 | `conda_env` | `""` | Conda environment name to activate inside the batch script. |
+| `mem` | `""` | CPU RAM allocation passed to `#SBATCH --mem` (e.g. `"32G"`). If omitted, the cluster default is used. Set this when jobs are killed by the OOM killer (`oom_kill event` in the `.err` file). `torch_compile: true` typically requires at least `32G`; setting `num_workers` to `0` reduces the memory footprint further. |
 
 ---
 

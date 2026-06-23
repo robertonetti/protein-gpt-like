@@ -49,7 +49,8 @@
       "write_aggregated_fastas": false,
 
       "time": "10:00:00",
-      "conda_env": "DCA"
+      "conda_env": "DCA",
+      "mem": "32G"
     },
 
     {
@@ -95,7 +96,8 @@
       "write_aggregated_fastas": false,
 
       "time": "3:00:00",
-      "conda_env": "DCA"
+      "conda_env": "DCA",
+      "mem": "32G"
     },
 
     {
@@ -141,7 +143,8 @@
       "write_aggregated_fastas": false,
 
       "time": "1:00:00",
-      "conda_env": "DCA"
+      "conda_env": "DCA",
+      "mem": "32G"
     }
 
   ]

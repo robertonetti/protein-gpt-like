@@ -118,6 +118,7 @@ def _build_sbatch_script(
     name = job.get("name", "unnamed")
     time_limit = job.get("time", "5:00:00")
     conda_env = job.get("conda_env", "")
+    mem = job.get("mem", "")
 
     lines = [
         "#!/bin/bash",
@@ -127,6 +128,8 @@ def _build_sbatch_script(
         "#SBATCH --nodes=1",
         f"#SBATCH --time={time_limit}",
     ]
+    if mem:
+        lines.append(f"#SBATCH --mem={mem}")
     if partition:
         lines.append(f"#SBATCH --partition={partition}")
     if gres:
