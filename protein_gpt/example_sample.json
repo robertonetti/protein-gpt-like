@@ -1,0 +1,77 @@
+{
+  "jobs": [
+
+    {
+      "enabled": true,
+      "name": "BluB_samples",
+
+      "checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 1000,
+      "output_dir": "samples/BluB",
+
+      "temperature": 1.0,
+      "top_k": null,
+      "seed": 1337,
+      "batch_size": 256,
+      "max_sequence_length": 261,
+      "block_size": 262,
+
+      "time": "1:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": true,
+      "name": "NfsA_samples",
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 1000,
+      "output_dir": "samples/NfsA",
+
+      "temperature": 1.0,
+      "top_k": null,
+      "seed": 1337,
+      "batch_size": 256,
+      "max_sequence_length": 261,
+      "block_size": 262,
+
+      "time": "1:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": false,
+      "name": "NfsA_high_temp",
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 500,
+      "output_dir": "samples/NfsA_high_temp",
+
+      "temperature": 1.2,
+      "top_k": 10,
+      "seed": 42,
+      "batch_size": 256,
+      "max_sequence_length": 261,
+      "block_size": 262,
+
+      "time": "0:30:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    }
+
+  ]
+}

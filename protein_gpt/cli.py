@@ -1,11 +1,13 @@
 """CLI entry point for the protein-gpt package.
 
-Local usage (jobs run sequentially in the current process):
+Local usage:
     protein-gpt -train -json <path/to/training_jobs.json>
+    protein-gpt -sample -json <path/to/sample_jobs.json>
 
 SLURM usage (each enabled job submitted as an independent batch job):
-    protein-gpt -train -json <path/to/training_jobs.json> --slurm
-    protein-gpt -train -json <path/to/training_jobs.json> --slurm --gpus a100:1 --cpus-per-task 2
+    protein-gpt -train  -json <path/to/training_jobs.json> --slurm
+    protein-gpt -sample -json <path/to/sample_jobs.json>   --slurm
+    protein-gpt -sample -json <path/to/sample_jobs.json>   --slurm --gpus a100:1 --cpus-per-task 2
 """
 
 from __future__ import annotations
@@ -17,10 +19,11 @@ import sys
 from pathlib import Path
 
 from .train import train_from_config
+from .sample import sample_from_config
 
-# Defaults mirror the working transformer/slurm_train.sh so that GPU-backed jobs
-# get a GPU and enough CPUs. Without a GPU request the job falls back to CPU and
-# the first training batch blows up host RAM (OOM at iteration 0).
+# Defaults mirror the working slurm_train.sh so that GPU-backed jobs get a GPU
+# and enough CPUs. Without a GPU request the job falls back to CPU and the first
+# training/sampling batch blows up host RAM (OOM at iteration 0).
 DEFAULT_GPUS = "a100_3g.40gb:1"
 DEFAULT_CPUS_PER_TASK = 2
 
@@ -32,6 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
 
+    # ------------------------------------------------------------------ train
     train_parser = subparsers.add_parser("train", help="Run training jobs from a JSON config file.")
     train_parser.add_argument(
         "-json", "--json",
@@ -47,28 +51,52 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Run only the named job from the JSON. Used internally by --slurm.",
     )
+    _add_slurm_group(train_parser)
 
-    slurm_group = train_parser.add_argument_group("SLURM options")
-    slurm_group.add_argument(
+    # ----------------------------------------------------------------- sample
+    sample_parser = subparsers.add_parser("sample", help="Sample sequences from trained checkpoints.")
+    sample_parser.add_argument(
+        "-json", "--json",
+        type=Path,
+        required=True,
+        metavar="CONFIG",
+        help="Path to sample_jobs.json with one or more sampling job definitions.",
+    )
+    sample_parser.add_argument(
+        "--job-name",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help="Run only the named job from the JSON. Used internally by --slurm.",
+    )
+    _add_slurm_group(sample_parser)
+
+    return parser
+
+
+def _add_slurm_group(subparser: argparse.ArgumentParser) -> None:
+    """Attach the common SLURM argument group to a subparser."""
+    g = subparser.add_argument_group("SLURM options")
+    g.add_argument(
         "--slurm",
         action="store_true",
         help="Submit each enabled job as an independent SLURM batch job instead of running locally.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--partition",
         type=str,
         default="",
         metavar="NAME",
         help="SLURM partition (--partition). Leave empty to use cluster default.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--gres",
         type=str,
         default=None,
         metavar="SPEC",
         help="SLURM generic resources (--gres), e.g. 'gpu:a100:1'. Overrides the JSON 'gres' field.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--gpus",
         type=str,
         default=None,
@@ -76,7 +104,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"SLURM GPU request (--gpus), e.g. 'a100:1'. Overrides the JSON 'gpus' field. "
              f"Default when neither is set: '{DEFAULT_GPUS}'.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--cpus-per-task",
         type=int,
         default=None,
@@ -84,27 +112,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"SLURM CPUs per task (--cpus-per-task). Overrides the JSON 'cpus_per_task' field. "
              f"Default when neither is set: {DEFAULT_CPUS_PER_TASK}.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--mem",
         type=str,
         default=None,
         metavar="SIZE",
         help="SLURM host RAM request (--mem), e.g. '32G'. Overrides the JSON 'mem' field.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--conda-init",
         type=str,
         default="/software/python/anaconda3/etc/profile.d/conda.sh",
         metavar="PATH",
         help="Path to conda.sh to source before activating the environment in the batch script.",
     )
-    slurm_group.add_argument(
+    g.add_argument(
         "--dry-run",
         action="store_true",
         help="Print the sbatch scripts without actually submitting them.",
     )
-
-    return parser
 
 
 def _load_jobs(json_path: Path) -> list[dict]:
@@ -117,7 +143,7 @@ def _load_jobs(json_path: Path) -> list[dict]:
     return jobs
 
 
-def _run_local(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
+def _run_local_train(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
     ran = 0
     for idx, job in enumerate(jobs, start=1):
         name = job.get("name", f"<job {idx}>")
@@ -127,14 +153,34 @@ def _run_local(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
             if job_name is None:
                 print(f"Skipping disabled job #{idx}: {name}")
             continue
-        print(f"[{idx}/{len(jobs)}] Starting job: {name}")
+        print(f"[{idx}/{len(jobs)}] Starting training job: {name}")
         train_from_config(job)
         ran += 1
 
     if job_name is not None and ran == 0:
-        sys.exit(f"No job named '{job_name}' found (or it is disabled).")
+        sys.exit(f"No training job named '{job_name}' found (or it is disabled).")
     if job_name is None:
-        print(f"Done. Ran {ran} job(s).")
+        print(f"Done. Ran {ran} training job(s).")
+
+
+def _run_local_sample(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
+    ran = 0
+    for idx, job in enumerate(jobs, start=1):
+        name = job.get("name", f"<job {idx}>")
+        if job_name is not None and name != job_name:
+            continue
+        if not job.get("enabled", True):
+            if job_name is None:
+                print(f"Skipping disabled job #{idx}: {name}")
+            continue
+        print(f"[{idx}/{len(jobs)}] Starting sampling job: {name}")
+        sample_from_config(job)
+        ran += 1
+
+    if job_name is not None and ran == 0:
+        sys.exit(f"No sampling job named '{job_name}' found (or it is disabled).")
+    if job_name is None:
+        print(f"Done. Ran {ran} sampling job(s).")
 
 
 def _resolve(cli_value, job: dict, key: str, default=None):
@@ -150,6 +196,7 @@ def _build_sbatch_script(
     job: dict,
     json_path: Path,
     args: argparse.Namespace,
+    subcommand: str,
 ) -> str:
     name = job.get("name", "unnamed")
     time_limit = job.get("time", "5:00:00")
@@ -202,7 +249,7 @@ def _build_sbatch_script(
         ]
 
     abs_json = json_path.resolve()
-    lines.append(f'protein-gpt train -json "{abs_json}" --job-name "{name}"')
+    lines.append(f'protein-gpt {subcommand} -json "{abs_json}" --job-name "{name}"')
 
     return "\n".join(lines) + "\n"
 
@@ -212,6 +259,7 @@ def _submit_slurm(
     jobs: list[dict],
     args: argparse.Namespace,
     dry_run: bool,
+    subcommand: str,
 ) -> None:
     Path("slurm_output").mkdir(exist_ok=True)
     submitted = 0
@@ -221,7 +269,7 @@ def _submit_slurm(
             print(f"Skipping disabled job #{idx}: {name}")
             continue
 
-        script = _build_sbatch_script(job, json_path, args)
+        script = _build_sbatch_script(job, json_path, args, subcommand)
 
         if dry_run:
             print(f"--- DRY RUN: job #{idx} '{name}' ---")
@@ -245,19 +293,22 @@ def _submit_slurm(
 
 
 def main() -> None:
-    # Normalize --train / -train into the subcommand form so both styles work:
-    #   protein-gpt train -json ...
+    # Normalize --train / -train / --sample / -sample into the subcommand form
+    # so both styles work:
+    #   protein-gpt train  -json ...
     #   protein-gpt -train -json ...
-    #   protein-gpt --train -json ...
+    #   protein-gpt -sample -json ...
     raw = sys.argv[1:]
     normalized: list[str] = []
     for tok in raw:
         if tok in ("--train", "-train"):
             normalized.insert(0, "train")
+        elif tok in ("--sample", "-sample"):
+            normalized.insert(0, "sample")
         else:
             normalized.append(tok)
 
-    if not normalized or normalized[0] not in ("train",):
+    if not normalized or normalized[0] not in ("train", "sample"):
         _build_parser().print_help()
         sys.exit(0)
 
@@ -266,16 +317,17 @@ def main() -> None:
 
     if args.command == "train":
         jobs = _load_jobs(args.json)
-
         if args.slurm:
-            _submit_slurm(
-                json_path=args.json,
-                jobs=jobs,
-                args=args,
-                dry_run=args.dry_run,
-            )
+            _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="train")
         else:
-            _run_local(args.json, jobs, args.job_name)
+            _run_local_train(args.json, jobs, args.job_name)
+
+    elif args.command == "sample":
+        jobs = _load_jobs(args.json)
+        if args.slurm:
+            _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="sample")
+        else:
+            _run_local_sample(args.json, jobs, args.job_name)
 
 
 if __name__ == "__main__":
