@@ -119,7 +119,13 @@ describes one independent training run.
 |-------|---------|-------------|
 | `time` | `"5:00:00"` | Wall-clock time limit passed to `#SBATCH --time`. |
 | `conda_env` | `""` | Conda environment name to activate inside the batch script. |
-| `mem` | `""` | CPU RAM allocation passed to `#SBATCH --mem` (e.g. `"32G"`). If omitted, the cluster default is used. Set this when jobs are killed by the OOM killer (`oom_kill event` in the `.err` file). `torch_compile: true` typically requires at least `32G`; setting `num_workers` to `0` reduces the memory footprint further. |
+| `gpus` | `"a100_3g.40gb:1"` | GPU request passed to `#SBATCH --gpus`. **Required for GPU training** — without it the job runs on CPU and the first batch exhausts host RAM (OOM at iteration 0). Override per cluster as needed. |
+| `cpus_per_task` | `2` | CPUs per task, passed to `#SBATCH --cpus-per-task`. |
+| `gres` | `""` | Alternative GPU request via `#SBATCH --gres` (e.g. `"gpu:a100:1"`). If set, it is used instead of `gpus`. |
+| `mem` | `""` | Host RAM allocation passed to `#SBATCH --mem` (e.g. `"32G"`). If omitted, the cluster default is used. |
+
+> **OOM at iteration 0?** Almost always means the job got no GPU and fell back to
+> CPU. Make sure `gpus` (or `gres`) requests a GPU — the default already does.
 
 ---
 
@@ -144,22 +150,26 @@ Add `--slurm` to submit each enabled job as an **independent batch job**. All jo
 land on the cluster at once and run in parallel.
 
 ```bash
-# Submit with cluster defaults
+# Submit (GPU + 2 CPUs are requested by default — see the gpus/cpus_per_task fields)
 protein-gpt -train -json my_jobs.json --slurm
 
-# Specify partition and GPU resource
-protein-gpt -train -json my_jobs.json --slurm --partition gpu --gres gpu:a100:1
+# Override GPU / CPUs / memory / partition for all jobs from the command line
+protein-gpt -train -json my_jobs.json --slurm --gpus a100:1 --cpus-per-task 4 --mem 32G --partition gpu
 
 # Preview the generated sbatch scripts without submitting
 protein-gpt -train -json my_jobs.json --slurm --dry-run
 ```
 
 The generated batch script for each job:
-1. Sets `#SBATCH --job-name`, `--time`, `--output`, `--error` automatically from
-   the JSON fields.
+1. Sets `#SBATCH --job-name`, `--time`, `--cpus-per-task`, `--gpus`, `--output`,
+   `--error` (and `--mem`/`--partition`/`--gres` when provided) from the JSON
+   fields, with CLI flags taking precedence over JSON values.
 2. Sources the conda init script and activates `conda_env` (if set in the JSON).
 3. Calls `protein-gpt train --json <abs_path> --job-name <name>` to run exactly
    that one job.
+
+Resource precedence for `gpus`, `cpus_per_task`, `gres`, `mem`, `partition`:
+**CLI flag > JSON job field > built-in default**.
 
 SLURM logs are written to `slurm_output/<name>_<job_id>.out` and `.err`.
 

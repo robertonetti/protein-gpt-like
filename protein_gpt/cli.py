@@ -5,7 +5,7 @@ Local usage (jobs run sequentially in the current process):
 
 SLURM usage (each enabled job submitted as an independent batch job):
     protein-gpt -train -json <path/to/training_jobs.json> --slurm
-    protein-gpt -train -json <path/to/training_jobs.json> --slurm --partition gpu --gres gpu:a100:1
+    protein-gpt -train -json <path/to/training_jobs.json> --slurm --gpus a100:1 --cpus-per-task 2
 """
 
 from __future__ import annotations
@@ -17,6 +17,12 @@ import sys
 from pathlib import Path
 
 from .train import train_from_config
+
+# Defaults mirror the working transformer/slurm_train.sh so that GPU-backed jobs
+# get a GPU and enough CPUs. Without a GPU request the job falls back to CPU and
+# the first training batch blows up host RAM (OOM at iteration 0).
+DEFAULT_GPUS = "a100_3g.40gb:1"
+DEFAULT_CPUS_PER_TASK = 2
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -58,9 +64,32 @@ def _build_parser() -> argparse.ArgumentParser:
     slurm_group.add_argument(
         "--gres",
         type=str,
-        default="",
+        default=None,
         metavar="SPEC",
-        help="SLURM generic resources (--gres), e.g. 'gpu:a100:1'.",
+        help="SLURM generic resources (--gres), e.g. 'gpu:a100:1'. Overrides the JSON 'gres' field.",
+    )
+    slurm_group.add_argument(
+        "--gpus",
+        type=str,
+        default=None,
+        metavar="SPEC",
+        help=f"SLURM GPU request (--gpus), e.g. 'a100:1'. Overrides the JSON 'gpus' field. "
+             f"Default when neither is set: '{DEFAULT_GPUS}'.",
+    )
+    slurm_group.add_argument(
+        "--cpus-per-task",
+        type=int,
+        default=None,
+        metavar="N",
+        help=f"SLURM CPUs per task (--cpus-per-task). Overrides the JSON 'cpus_per_task' field. "
+             f"Default when neither is set: {DEFAULT_CPUS_PER_TASK}.",
+    )
+    slurm_group.add_argument(
+        "--mem",
+        type=str,
+        default=None,
+        metavar="SIZE",
+        help="SLURM host RAM request (--mem), e.g. '32G'. Overrides the JSON 'mem' field.",
     )
     slurm_group.add_argument(
         "--conda-init",
@@ -108,17 +137,34 @@ def _run_local(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
         print(f"Done. Ran {ran} job(s).")
 
 
+def _resolve(cli_value, job: dict, key: str, default=None):
+    """CLI override (if given) > JSON job field (if present) > default."""
+    if cli_value is not None:
+        return cli_value
+    if job.get(key) not in (None, ""):
+        return job[key]
+    return default
+
+
 def _build_sbatch_script(
     job: dict,
     json_path: Path,
-    partition: str,
-    gres: str,
-    conda_init: str,
+    args: argparse.Namespace,
 ) -> str:
     name = job.get("name", "unnamed")
     time_limit = job.get("time", "5:00:00")
     conda_env = job.get("conda_env", "")
-    mem = job.get("mem", "")
+    conda_init = args.conda_init
+
+    partition = _resolve(args.partition or None, job, "partition")
+    mem = _resolve(args.mem, job, "mem")
+    cpus_per_task = _resolve(args.cpus_per_task, job, "cpus_per_task", DEFAULT_CPUS_PER_TASK)
+
+    # gres and gpus are alternative ways to request a GPU. If the user supplies a
+    # gres (CLI or JSON) we honour it; otherwise we fall back to a --gpus request,
+    # defaulting to the same GPU the working slurm_train.sh used.
+    gres = _resolve(args.gres, job, "gres")
+    gpus = _resolve(args.gpus, job, "gpus", None if gres else DEFAULT_GPUS)
 
     lines = [
         "#!/bin/bash",
@@ -126,14 +172,17 @@ def _build_sbatch_script(
         f"#SBATCH --output=slurm_output/{name}_%j.out",
         f"#SBATCH --error=slurm_output/{name}_%j.err",
         "#SBATCH --nodes=1",
+        f"#SBATCH --cpus-per-task={cpus_per_task}",
         f"#SBATCH --time={time_limit}",
     ]
+    if gres:
+        lines.append(f"#SBATCH --gres={gres}")
+    if gpus:
+        lines.append(f"#SBATCH --gpus={gpus}")
     if mem:
         lines.append(f"#SBATCH --mem={mem}")
     if partition:
         lines.append(f"#SBATCH --partition={partition}")
-    if gres:
-        lines.append(f"#SBATCH --gres={gres}")
 
     lines += [
         "",
@@ -161,9 +210,7 @@ def _build_sbatch_script(
 def _submit_slurm(
     json_path: Path,
     jobs: list[dict],
-    partition: str,
-    gres: str,
-    conda_init: str,
+    args: argparse.Namespace,
     dry_run: bool,
 ) -> None:
     Path("slurm_output").mkdir(exist_ok=True)
@@ -174,7 +221,7 @@ def _submit_slurm(
             print(f"Skipping disabled job #{idx}: {name}")
             continue
 
-        script = _build_sbatch_script(job, json_path, partition, gres, conda_init)
+        script = _build_sbatch_script(job, json_path, args)
 
         if dry_run:
             print(f"--- DRY RUN: job #{idx} '{name}' ---")
@@ -224,9 +271,7 @@ def main() -> None:
             _submit_slurm(
                 json_path=args.json,
                 jobs=jobs,
-                partition=args.partition,
-                gres=args.gres,
-                conda_init=args.conda_init,
+                args=args,
                 dry_run=args.dry_run,
             )
         else:
