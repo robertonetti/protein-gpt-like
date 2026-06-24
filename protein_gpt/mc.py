@@ -315,13 +315,20 @@ def run_ilmc_batch(
     ctx_size:     int,
     device:       torch.device,
     generator:    torch.Generator,
+    verbose:      bool = False,
 ) -> MCMCState:
     """Run ILMC for B sequences. Returns final MCMCState."""
     max_col   = max_seq_len + 2
     state     = _init_state(B, max_col, bos_eos_id, pad_id, device)
     num_iters = math.ceil(max_seq_len / mc_block_size)
 
-    for _ in range(num_iters):
+    n_accepts = 0
+    n_mh      = 0
+    pbar = tqdm(
+        range(num_iters), desc="  ILMC", unit="blk",
+        disable=not verbose, leave=False, mininterval=2.0,
+    )
+    for _ in pbar:
         # Phase 1: generate mc_block_size tokens
         for __ in range(mc_block_size):
             state = _gen_one_token(model, state, beta, pad_id, bos_eos_id, ctx_size, device, generator)
@@ -334,6 +341,16 @@ def run_ilmc_batch(
             e_prop   = energy(proposal, beta)
             state, accept = _mh_step(state, proposal, e_curr, e_prop)
             e_curr   = torch.where(accept, e_prop, e_curr)
+            n_accepts += int(accept.sum().item())
+            n_mh      += B
+
+        if verbose:
+            acc_rate = n_accepts / n_mh if n_mh > 0 else 0.0
+            pbar.set_postfix(
+                tok=f"{int(state.lengths.float().mean())}/{max_seq_len}",
+                done=f"{int(state.finished.sum())}/{B}",
+                acc=f"{acc_rate:.2f}",
+            )
 
         if state.finished.all():
             break
@@ -357,6 +374,7 @@ def run_ilmc_steered_batch(
     ctx_size:     int,
     device:       torch.device,
     generator:    torch.Generator,
+    verbose:      bool = False,
 ) -> tuple[MCMCState, torch.Tensor]:
     """Run steered ILMC for B sequences. Returns (state, steer_lp)."""
     max_col   = max_seq_len + 2
@@ -364,7 +382,13 @@ def run_ilmc_steered_batch(
     steer_lp  = torch.zeros(B, max_col, device=device)
     num_iters = math.ceil(max_seq_len / mc_block_size)
 
-    for _ in range(num_iters):
+    n_accepts = 0
+    n_mh      = 0
+    pbar = tqdm(
+        range(num_iters), desc="  ILMC", unit="blk",
+        disable=not verbose, leave=False, mininterval=2.0,
+    )
+    for _ in pbar:
         # Phase 1: generate mc_block_size tokens (tracking steer log-probs)
         for __ in range(mc_block_size):
             state, steer_lp = _gen_one_token_steered(
@@ -385,6 +409,16 @@ def run_ilmc_steered_batch(
             acc      = accept.unsqueeze(1)
             steer_lp = torch.where(acc, prop_steer_lp, steer_lp)
             e_curr   = torch.where(accept, e_prop, e_curr)
+            n_accepts += int(accept.sum().item())
+            n_mh      += B
+
+        if verbose:
+            acc_rate = n_accepts / n_mh if n_mh > 0 else 0.0
+            pbar.set_postfix(
+                tok=f"{int(state.lengths.float().mean())}/{max_seq_len}",
+                done=f"{int(state.finished.sum())}/{B}",
+                acc=f"{acc_rate:.2f}",
+            )
 
         if state.finished.all():
             break

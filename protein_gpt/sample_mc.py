@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import math
 import sys
 import time
 from pathlib import Path
@@ -108,11 +109,13 @@ def sample_mc_from_config(config: dict[str, Any]) -> None:
 
     t_start = time.monotonic()
 
-    for batch_start in tqdm(range(0, n_sequences, batch_size), desc="Batches"):
+    n_batches = math.ceil(n_sequences / batch_size)
+    for batch_idx, batch_start in enumerate(tqdm(range(0, n_sequences, batch_size), desc="Batches")):
         B     = min(batch_size, n_sequences - batch_start)
+        print(f"\nBatch {batch_idx + 1}/{n_batches}  ({B} sequences)", flush=True)
         state = run_ilmc_batch(
             model, B, max_seq_len, beta, mc_block_size, window_size, num_resamples,
-            pad_id, bos_eos_id, ctx_size, device, generator,
+            pad_id, bos_eos_id, ctx_size, device, generator, verbose=True,
         )
         seqs = decode_state(state, itos, pad_id, bos_eos_id)
         for i, seq in enumerate(seqs):
