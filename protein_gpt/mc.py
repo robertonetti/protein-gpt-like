@@ -450,20 +450,12 @@ def run_ilmc_batch(
     mc_block_size: int,
     window_size:   int,
     num_resamples: int,
-<<<<<<< Updated upstream
     pad_id:       int,
     bos_eos_id:   int,
     ctx_size:     int,
     device:       torch.device,
     generator:    torch.Generator,
     verbose:      bool = False,
-=======
-    pad_id:        int,
-    bos_eos_id:    int,
-    ctx_size:      int,
-    device:        torch.device,
-    generator:     torch.Generator,
->>>>>>> Stashed changes
 ) -> MCMCState:
     """Run plain ILMC (no steering) for a batch of B sequences.
 
@@ -490,7 +482,6 @@ def run_ilmc_batch(
     state     = _init_state(B, max_col, bos_eos_id, pad_id, device)
     num_iters = math.ceil(max_seq_len / mc_block_size)  # total outer iterations
 
-<<<<<<< Updated upstream
     n_accepts = 0
     n_mh      = 0
     pbar = tqdm(
@@ -499,10 +490,6 @@ def run_ilmc_batch(
     )
     for _ in pbar:
         # Phase 1: generate mc_block_size tokens
-=======
-    for _ in range(num_iters):
-        # --- Phase 1: autoregressively extend by mc_block_size tokens ---
->>>>>>> Stashed changes
         for __ in range(mc_block_size):
             state = _gen_one_token(model, state, beta, pad_id, bos_eos_id, ctx_size, device, generator)
 
@@ -521,7 +508,6 @@ def run_ilmc_batch(
 
             # Accept or reject via MH, and update the running energy
             state, accept = _mh_step(state, proposal, e_curr, e_prop)
-<<<<<<< Updated upstream
             e_curr   = torch.where(accept, e_prop, e_curr)
             n_accepts += int(accept.sum().item())
             n_mh      += B
@@ -533,9 +519,6 @@ def run_ilmc_batch(
                 done=f"{int(state.finished.sum())}/{B}",
                 acc=f"{acc_rate:.2f}",
             )
-=======
-            e_curr = torch.where(accept, e_prop, e_curr)   # keep accepted energy
->>>>>>> Stashed changes
 
         if state.finished.all():
             break   # early exit once all sequences in the batch are done
@@ -554,20 +537,12 @@ def run_ilmc_steered_batch(
     mc_block_size: int,
     window_size:   int,
     num_resamples: int,
-<<<<<<< Updated upstream
     pad_id:       int,
     bos_eos_id:   int,
     ctx_size:     int,
     device:       torch.device,
     generator:    torch.Generator,
     verbose:      bool = False,
-=======
-    pad_id:        int,
-    bos_eos_id:    int,
-    ctx_size:      int,
-    device:        torch.device,
-    generator:     torch.Generator,
->>>>>>> Stashed changes
 ) -> tuple[MCMCState, torch.Tensor]:
     """Run steered ILMC for a batch of B sequences.
 
@@ -594,7 +569,6 @@ def run_ilmc_steered_batch(
     steer_lp  = torch.zeros(B, max_col, device=device)   # steering log-probs, all zero initially
     num_iters = math.ceil(max_seq_len / mc_block_size)
 
-<<<<<<< Updated upstream
     n_accepts = 0
     n_mh      = 0
     pbar = tqdm(
@@ -603,10 +577,6 @@ def run_ilmc_steered_batch(
     )
     for _ in pbar:
         # Phase 1: generate mc_block_size tokens (tracking steer log-probs)
-=======
-    for _ in range(num_iters):
-        # --- Phase 1: extend by mc_block_size tokens, tracking steer log-probs ---
->>>>>>> Stashed changes
         for __ in range(mc_block_size):
             state, steer_lp = _gen_one_token_steered(
                 base_model, steer_model, state, steer_lp,

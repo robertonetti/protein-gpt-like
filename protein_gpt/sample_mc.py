@@ -152,18 +152,10 @@ def sample_mc_from_config(config: dict[str, Any]) -> None:
 
     t_start = time.monotonic()   # start timing
 
-<<<<<<< Updated upstream
     n_batches = math.ceil(n_sequences / batch_size)
     for batch_idx, batch_start in enumerate(tqdm(range(0, n_sequences, batch_size), desc="Batches")):
         B     = min(batch_size, n_sequences - batch_start)
         print(f"\nBatch {batch_idx + 1}/{n_batches}  ({B} sequences)", flush=True)
-=======
-    # ---- ILMC generation loop (process in batches) ----
-    for batch_start in tqdm(range(0, n_sequences, batch_size), desc="Batches"):
-        B     = min(batch_size, n_sequences - batch_start)   # actual batch size for this iteration
-
-        # Run the ILMC algorithm; returns the final MCMCState for B sequences
->>>>>>> Stashed changes
         state = run_ilmc_batch(
             model, B, max_seq_len, beta, mc_block_size, window_size, num_resamples,
             pad_id, bos_eos_id, ctx_size, device, generator, verbose=True,

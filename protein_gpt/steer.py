@@ -183,18 +183,10 @@ def steer_from_config(config: dict[str, Any]) -> None:
 
     t_start = time.monotonic()
 
-<<<<<<< Updated upstream
     n_batches = math.ceil(n_sequences / batch_size)
     for batch_idx, batch_start in enumerate(tqdm(range(0, n_sequences, batch_size), desc="Batches")):
         B = min(batch_size, n_sequences - batch_start)
         print(f"\nBatch {batch_idx + 1}/{n_batches}  ({B} sequences)", flush=True)
-=======
-    # ---- Steered ILMC generation loop ----
-    for batch_start in tqdm(range(0, n_sequences, batch_size), desc="Batches"):
-        B = min(batch_size, n_sequences - batch_start)
-
-        # Run steered ILMC; returns (MCMCState, steer_lp tensor)
->>>>>>> Stashed changes
         state, steer_lp = run_ilmc_steered_batch(
             base_model, steer_model, B, max_seq_len, beta, lambda_steer,
             mc_block_size, window_size, num_resamples,
