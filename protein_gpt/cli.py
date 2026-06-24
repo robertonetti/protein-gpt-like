@@ -20,6 +20,9 @@ from pathlib import Path
 
 from .train import train_from_config
 from .sample import sample_from_config
+from .sample_mc import sample_mc_from_config
+from .steer import steer_from_config
+from .score import score_from_config
 
 # Defaults mirror the working slurm_train.sh so that GPU-backed jobs get a GPU
 # and enough CPUs. Without a GPU request the job falls back to CPU and the first
@@ -70,6 +73,69 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Run only the named job from the JSON. Used internally by --slurm.",
     )
     _add_slurm_group(sample_parser)
+
+    # ------------------------------------------------------------- sample_mc
+    sample_mc_parser = subparsers.add_parser(
+        "sample_mc",
+        help="Sample sequences via Iterative Lookback Monte Carlo (ILMC).",
+    )
+    sample_mc_parser.add_argument(
+        "-json", "--json",
+        type=Path,
+        required=True,
+        metavar="CONFIG",
+        help="Path to sample_mc_jobs.json with one or more ILMC sampling job definitions.",
+    )
+    sample_mc_parser.add_argument(
+        "--job-name",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help="Run only the named job from the JSON. Used internally by --slurm.",
+    )
+    _add_slurm_group(sample_mc_parser)
+
+    # ------------------------------------------------------------------ steer
+    steer_parser = subparsers.add_parser(
+        "steer",
+        help="Sample via ILMC with a second checkpoint as steering potential.",
+    )
+    steer_parser.add_argument(
+        "-json", "--json",
+        type=Path,
+        required=True,
+        metavar="CONFIG",
+        help="Path to steer_jobs.json with one or more steered ILMC job definitions.",
+    )
+    steer_parser.add_argument(
+        "--job-name",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help="Run only the named job from the JSON. Used internally by --slurm.",
+    )
+    _add_slurm_group(steer_parser)
+
+    # ------------------------------------------------------------------ score
+    score_parser = subparsers.add_parser(
+        "score",
+        help="Score sequences from FASTA files with a trained checkpoint.",
+    )
+    score_parser.add_argument(
+        "-json", "--json",
+        type=Path,
+        required=True,
+        metavar="CONFIG",
+        help="Path to score_jobs.json with one or more scoring job definitions.",
+    )
+    score_parser.add_argument(
+        "--job-name",
+        type=str,
+        default=None,
+        metavar="NAME",
+        help="Run only the named job from the JSON. Used internally by --slurm.",
+    )
+    _add_slurm_group(score_parser)
 
     return parser
 
@@ -161,6 +227,66 @@ def _run_local_train(json_path: Path, jobs: list[dict], job_name: str | None) ->
         sys.exit(f"No training job named '{job_name}' found (or it is disabled).")
     if job_name is None:
         print(f"Done. Ran {ran} training job(s).")
+
+
+def _run_local_sample_mc(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
+    ran = 0
+    for idx, job in enumerate(jobs, start=1):
+        name = job.get("name", f"<job {idx}>")
+        if job_name is not None and name != job_name:
+            continue
+        if not job.get("enabled", True):
+            if job_name is None:
+                print(f"Skipping disabled job #{idx}: {name}")
+            continue
+        print(f"[{idx}/{len(jobs)}] Starting ILMC sampling job: {name}")
+        sample_mc_from_config(job)
+        ran += 1
+
+    if job_name is not None and ran == 0:
+        sys.exit(f"No ILMC sampling job named '{job_name}' found (or it is disabled).")
+    if job_name is None:
+        print(f"Done. Ran {ran} ILMC sampling job(s).")
+
+
+def _run_local_steer(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
+    ran = 0
+    for idx, job in enumerate(jobs, start=1):
+        name = job.get("name", f"<job {idx}>")
+        if job_name is not None and name != job_name:
+            continue
+        if not job.get("enabled", True):
+            if job_name is None:
+                print(f"Skipping disabled job #{idx}: {name}")
+            continue
+        print(f"[{idx}/{len(jobs)}] Starting steered ILMC job: {name}")
+        steer_from_config(job)
+        ran += 1
+
+    if job_name is not None and ran == 0:
+        sys.exit(f"No steered ILMC job named '{job_name}' found (or it is disabled).")
+    if job_name is None:
+        print(f"Done. Ran {ran} steered ILMC job(s).")
+
+
+def _run_local_score(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
+    ran = 0
+    for idx, job in enumerate(jobs, start=1):
+        name = job.get("name", f"<job {idx}>")
+        if job_name is not None and name != job_name:
+            continue
+        if not job.get("enabled", True):
+            if job_name is None:
+                print(f"Skipping disabled job #{idx}: {name}")
+            continue
+        print(f"[{idx}/{len(jobs)}] Starting scoring job: {name}")
+        score_from_config(job)
+        ran += 1
+
+    if job_name is not None and ran == 0:
+        sys.exit(f"No scoring job named '{job_name}' found (or it is disabled).")
+    if job_name is None:
+        print(f"Done. Ran {ran} scoring job(s).")
 
 
 def _run_local_sample(json_path: Path, jobs: list[dict], job_name: str | None) -> None:
@@ -298,17 +424,31 @@ def main() -> None:
     #   protein-gpt train  -json ...
     #   protein-gpt -train -json ...
     #   protein-gpt -sample -json ...
+    _ALIASES = {
+        "--train":     "train",
+        "-train":      "train",
+        "--sample":    "sample",
+        "-sample":     "sample",
+        "--sample_mc": "sample_mc",
+        "-sample_mc":  "sample_mc",
+        "--sample-mc": "sample_mc",
+        "-sample-mc":  "sample_mc",
+        "--steer":     "steer",
+        "-steer":      "steer",
+        "--score":     "score",
+        "-score":      "score",
+    }
+    _SUBCOMMANDS = ("train", "sample", "sample_mc", "steer", "score")
+
     raw = sys.argv[1:]
     normalized: list[str] = []
     for tok in raw:
-        if tok in ("--train", "-train"):
-            normalized.insert(0, "train")
-        elif tok in ("--sample", "-sample"):
-            normalized.insert(0, "sample")
+        if tok in _ALIASES:
+            normalized.insert(0, _ALIASES[tok])
         else:
             normalized.append(tok)
 
-    if not normalized or normalized[0] not in ("train", "sample"):
+    if not normalized or normalized[0] not in _SUBCOMMANDS:
         _build_parser().print_help()
         sys.exit(0)
 
@@ -328,6 +468,27 @@ def main() -> None:
             _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="sample")
         else:
             _run_local_sample(args.json, jobs, args.job_name)
+
+    elif args.command == "sample_mc":
+        jobs = _load_jobs(args.json)
+        if args.slurm:
+            _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="sample_mc")
+        else:
+            _run_local_sample_mc(args.json, jobs, args.job_name)
+
+    elif args.command == "steer":
+        jobs = _load_jobs(args.json)
+        if args.slurm:
+            _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="steer")
+        else:
+            _run_local_steer(args.json, jobs, args.job_name)
+
+    elif args.command == "score":
+        jobs = _load_jobs(args.json)
+        if args.slurm:
+            _submit_slurm(args.json, jobs, args, args.dry_run, subcommand="score")
+        else:
+            _run_local_score(args.json, jobs, args.job_name)
 
 
 if __name__ == "__main__":

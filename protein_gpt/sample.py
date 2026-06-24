@@ -8,7 +8,9 @@ Called via the CLI:
 from __future__ import annotations
 
 import csv
+import datetime
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +97,8 @@ def sample_from_config(config: dict[str, Any]) -> None:
     generator = torch.Generator(device=device)
     generator.manual_seed(seed)
 
+    t_start = time.monotonic()
+
     sequences: list[str] = []
     for start in tqdm(range(0, n_sequences, batch_size), desc="Sampling"):
         bs = min(batch_size, n_sequences - start)
@@ -109,8 +113,14 @@ def sample_from_config(config: dict[str, Any]) -> None:
         model, sequences, stoi, pad_id, bos_eos_id, block_size, device, batch_size,
     )
 
+    elapsed = time.monotonic() - t_start
+
     fasta_path = output_dir / "samples.fasta"
     csv_path = output_dir / "samples.csv"
+
+    lengths: list[int] = []
+    log_lls: list[float] = []
+    ll_per_tokens: list[float] = []
 
     with (
         fasta_path.open("w", encoding="utf-8") as fasta_f,
@@ -121,11 +131,25 @@ def sample_from_config(config: dict[str, Any]) -> None:
         for i, (seq, (ll, n_tokens)) in enumerate(zip(sequences, ll_results), start=1):
             length = len(seq)
             ll_per_token = ll / n_tokens if n_tokens > 0 else float("nan")
+            lengths.append(length)
+            log_lls.append(ll)
+            ll_per_tokens.append(ll_per_token)
             fasta_header = f"sequence_{i} length={length} log_likelihood={ll:.6f} log_likelihood_per_token={ll_per_token:.6f}"
             fasta_f.write(f">{fasta_header}\n")
             for pos in range(0, max(length, 1), 80):
                 fasta_f.write(seq[pos : pos + 80] + "\n")
             writer.writerow([f"sequence_{i}", seq, length, f"{ll:.6f}", f"{ll_per_token:.6f}"])
+
+    _write_log(
+        output_dir=output_dir,
+        command="sample",
+        cfg=cfg,
+        device=device,
+        elapsed=elapsed,
+        lengths=lengths,
+        log_lls=log_lls,
+        ll_per_tokens=ll_per_tokens,
+    )
 
     print(f"Saved {n_sequences} sequences to:")
     print(f"  {fasta_path}")
@@ -229,3 +253,58 @@ def _compute_likelihoods(
             results.append((ll, int(n)))
 
     return results
+
+
+def _write_log(
+    output_dir: Path,
+    command: str,
+    cfg: dict,
+    device: torch.device,
+    elapsed: float,
+    lengths: list[int],
+    log_lls: list[float],
+    ll_per_tokens: list[float],
+    extra_lines: list[str] | None = None,
+) -> None:
+    import statistics as _stats
+
+    n = len(lengths)
+    seq_per_s = n / elapsed if elapsed > 0 else float("nan")
+
+    def _fmt(vals: list[float]) -> str:
+        if not vals:
+            return "n/a"
+        return (
+            f"mean={_stats.mean(vals):.4f}  "
+            f"std={(_stats.pstdev(vals) if len(vals) > 1 else 0.0):.4f}  "
+            f"min={min(vals):.4f}  "
+            f"max={max(vals):.4f}"
+        )
+
+    lines = [
+        f"=== protein-gpt {command} ===",
+        f"Date:       {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Device:     {device}",
+        "",
+        "--- Config ---",
+        f"Checkpoint:            {cfg.get('checkpoint', 'n/a')}",
+        f"n_sequences:           {cfg.get('n_sequences', n)}",
+        f"batch_size:            {cfg.get('batch_size', 'n/a')}",
+        f"seed:                  {cfg.get('seed', 'n/a')}",
+        f"temperature:           {cfg.get('temperature', 'n/a')}",
+        f"top_k:                 {cfg.get('top_k', 'n/a')}",
+        f"max_sequence_length:   {cfg.get('max_sequence_length', 'n/a')}",
+        "",
+        "--- Results ---",
+        f"Sequences generated:   {n}",
+        f"Elapsed:               {elapsed:.1f}s  ({seq_per_s:.2f} seq/s)",
+        "",
+        "--- Sequence statistics ---",
+        f"length:                    {_fmt([float(l) for l in lengths])}",
+        f"log_likelihood:            {_fmt(log_lls)}",
+        f"log_likelihood_per_token:  {_fmt(ll_per_tokens)}",
+    ]
+    if extra_lines:
+        lines += [""] + extra_lines
+
+    (output_dir / "run_log.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")

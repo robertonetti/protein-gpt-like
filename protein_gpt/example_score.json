@@ -1,0 +1,71 @@
+{
+  "jobs": [
+
+    {
+      "enabled": true,
+      "name": "score_NfsA_with_NfsA_model",
+
+      "fasta_files": ["data/NfsA_test.fasta"],
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "output_dir": "scores/NfsA_test_NfsA_model",
+
+      "batch_size": 256,
+      "block_size": 262,
+
+      "time": "1:00:00",
+      "conda_env": "DCA",
+      "mem": "8G"
+    },
+
+    {
+      "enabled": true,
+      "name": "score_NfsA_with_BluB_model",
+
+      "fasta_files": ["data/NfsA_test.fasta"],
+
+      "checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "output_dir": "scores/NfsA_test_BluB_model",
+
+      "batch_size": 256,
+      "block_size": 262,
+
+      "time": "1:00:00",
+      "conda_env": "DCA",
+      "mem": "8G"
+    },
+
+    {
+      "enabled": false,
+      "name": "score_multifamily_with_NfsA_model",
+
+      "fasta_files": [
+        "data/NfsA_held_out.fasta",
+        "data/BluB_held_out.fasta"
+      ],
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "output_dir": "scores/multifamily_NfsA_model",
+
+      "batch_size": 256,
+      "block_size": 262,
+
+      "time": "1:00:00",
+      "conda_env": "DCA",
+      "mem": "8G"
+    }
+
+  ]
+}

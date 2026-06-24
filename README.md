@@ -1,8 +1,9 @@
 # protein-gpt
 
 A GPT-style autoregressive Transformer for protein sequence modelling. The package
-trains one or more models defined in a JSON config file, saves checkpoints and a
-loss curve automatically, and works both locally and on SLURM clusters.
+trains models, samples sequences, and runs Iterative Lookback Monte Carlo (ILMC)
+with optional steering by a second checkpoint — all driven by JSON config files and
+compatible with local execution or SLURM clusters.
 
 ---
 
@@ -24,11 +25,25 @@ Python ≥ 3.10 is required.
 ## Quick start
 
 ```bash
+# Train
 protein-gpt -train -json my_jobs.json
+
+# Standard autoregressive sampling
+protein-gpt -sample -json my_sample_jobs.json
+
+# Lookback Monte Carlo sampling (ILMC)
+protein-gpt -sample_mc -json my_sample_mc_jobs.json
+
+# ILMC with a second checkpoint as steering potential
+protein-gpt -steer -json my_steer_jobs.json
+
+# Score existing sequences from a FASTA file
+protein-gpt -score -json my_score_jobs.json
 ```
 
-That is all that is needed to run training locally. See `example_jobs.json` in this
-folder for a fully annotated config.
+All commands accept `--slurm` to submit each enabled job as an independent SLURM
+batch job, and `--slurm --dry-run` to preview the generated sbatch scripts.
+See the corresponding `example_*.json` files for fully annotated configs.
 
 ---
 
@@ -199,16 +214,151 @@ the command is run.
 
 ---
 
+---
+
+## Sampling (`-sample`)
+
+Generates sequences by standard autoregressive sampling from a trained checkpoint.
+
+```bash
+protein-gpt -sample -json my_sample_jobs.json
+```
+
+Each job in the JSON specifies:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `checkpoint` | ✓ | Path to `.pt` checkpoint file |
+| `n_embd`, `n_head`, `n_layer` | ✓ | Architecture — must match the checkpoint exactly |
+| `n_sequences` | ✓ | Number of sequences to generate |
+| `output_dir` | ✓ | Folder for output files |
+| `temperature` | — | Sampling temperature (default `1.0`) |
+| `top_k` | — | Top-k filtering; `null` disables it (default `null`) |
+| `batch_size` | — | Sequences per GPU batch (default `256`) |
+| `seed` | — | Random seed (default `1337`) |
+| `max_sequence_length` | — | Max amino acids before truncation (default `261`) |
+| `block_size` | — | Model context window, must match training (default `262`) |
+
+**Output** in `output_dir/`:
+- `samples.fasta` — FASTA with header `>sequence_N length=L log_likelihood=X log_likelihood_per_token=Y`
+- `samples.csv` — columns: `header, sequence, length, log_likelihood, log_likelihood_per_token`
+
+See `protein_gpt/example_sample.json` for a fully annotated multi-job config.
+
+---
+
+## Lookback Monte Carlo sampling (`-sample_mc`)
+
+Generates sequences using Iterative Lookback Monte Carlo (ILMC). After generating
+`mc_block_size` tokens, the algorithm runs `num_resamples` Metropolis-Hastings steps
+that randomly resample the last `m ∈ [1, window_size]` tokens and accept/reject based
+on the energy difference. This targets a corrected distribution that removes the
+partition-function bias of temperature-scaled sampling.
+
+```bash
+protein-gpt -sample_mc -json my_sample_mc_jobs.json
+```
+
+Additional required fields (beyond those shared with `-sample`):
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `beta` | `1.0` | Inverse temperature for the ILMC energy. β > 1 concentrates samples near high-likelihood sequences. |
+| `mc_block_size` | `2` | Tokens generated per block before each resampling phase. |
+| `window_size` | `5` | Maximum lookback depth m. |
+| `num_resamples` | `10` | Metropolis-Hastings steps per block. |
+
+Output format is identical to `-sample`.
+See `protein_gpt/example_sample_mc.json` for a fully annotated multi-job config.
+
+---
+
+## Steered ILMC sampling (`-steer`)
+
+Like `-sample_mc` but uses a **second checkpoint as a steering potential**. The
+steering model's log-likelihood is added to the ILMC energy with weight λ:
+
+```
+E(x) = -β · Σ log p_base(xᵢ|x<i) + Σ log q_base(xᵢ|x<i) - λ · Σ log p_steer(xᵢ|x<i)
+```
+
+MH proposals are accepted more often when they have high log-likelihood under both
+the base and the steering model. Tokens are always sampled from the base model.
+
+```bash
+protein-gpt -steer -json my_steer_jobs.json
+```
+
+Additional required fields:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `steer_checkpoint` | ✓ | Path to the steering model `.pt` file |
+| `steer_n_embd`, `steer_n_head`, `steer_n_layer` | ✓ | Steering model architecture |
+| `lambda_steer` | — | Steering strength (default `1.0`). Higher → stronger bias toward steering model. |
+
+**Output** adds two extra columns to the CSV and fields to the FASTA header:
+`steer_log_likelihood` and `steer_log_likelihood_per_token`.
+
+See `protein_gpt/example_steer.json` for a fully annotated multi-job config.
+For full technical details see `montecarlo_and_steering_implementation.md`.
+
+---
+
+## Scoring sequences (`-score`)
+
+Computes the log-likelihood of existing sequences (from one or more FASTA files)
+under a trained checkpoint. Useful for comparing how well a model explains sequences
+from a different family, or for ranking design candidates.
+
+```bash
+protein-gpt -score -json my_score_jobs.json
+```
+
+Each job in the JSON specifies:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `fasta_files` | ✓* | List of paths to input FASTA files (sequences to score) |
+| `fasta_file` | ✓* | Alternative: single FASTA path as a string |
+| `checkpoint` | ✓ | Path to `.pt` checkpoint file |
+| `n_embd`, `n_head`, `n_layer` | ✓ | Architecture — must match the checkpoint exactly |
+| `output_dir` | ✓ | Folder for output files |
+| `batch_size` | — | Sequences per GPU batch (default `256`) |
+| `block_size` | — | Model context window, must match training (default `262`) |
+
+*Use either `fasta_files` (list) or `fasta_file` (string), not both.
+
+Sequences with non-standard residues are skipped with a warning. The original FASTA
+headers are preserved in the output and the LL fields are appended.
+
+**Output** in `output_dir/`:
+- `scores.fasta` — FASTA with header `>original_header length=L log_likelihood=X log_likelihood_per_token=Y`
+- `scores.csv` — columns: `header, sequence, length, log_likelihood, log_likelihood_per_token`
+
+See `protein_gpt/example_score.json` for a fully annotated multi-job config.
+
+---
+
 ## Package layout
 
 ```
 protein_gpt/
-    __init__.py       — exports GPTTransformer and train_from_config
-    model.py          — GPTTransformer architecture
-    train.py          — training loop and train_from_config(dict)
-    cli.py            — protein-gpt entry point
-    README.md         — this file
-    example_jobs.json — annotated example config
+    __init__.py              — exports GPTTransformer and train_from_config
+    model.py                 — GPTTransformer architecture
+    train.py                 — training loop and train_from_config(dict)
+    sample.py                — standard autoregressive sampling
+    mc.py                    — ILMC engine (MCMCState, energy, proposal, MH step)
+    sample_mc.py             — ILMC sampling entry point
+    steer.py                 — steered ILMC entry point
+    score.py                 — sequence scoring entry point
+    cli.py                   — protein-gpt CLI entry point
+    example_jobs.json        — annotated training config
+    example_sample.json      — annotated sampling config
+    example_sample_mc.json   — annotated ILMC config
+    example_steer.json       — annotated steered-ILMC config
+    example_score.json       — annotated scoring config
+montecarlo_and_steering_implementation.md  — full technical description
 ```
 
 The package can also be used as a Python library:

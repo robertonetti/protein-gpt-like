@@ -1,0 +1,86 @@
+{
+  "jobs": [
+
+    {
+      "enabled": true,
+      "name": "BluB_mc",
+
+      "checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 100,
+      "output_dir": "samples/BluB_mc",
+
+      "beta": 1.0,
+      "mc_block_size": 2,
+      "window_size": 5,
+      "num_resamples": 10,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 64,
+      "seed": 1337,
+
+      "time": "2:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": true,
+      "name": "NfsA_mc_high_beta",
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 100,
+      "output_dir": "samples/NfsA_mc_high_beta",
+
+      "beta": 1.8,
+      "mc_block_size": 2,
+      "window_size": 5,
+      "num_resamples": 10,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 64,
+      "seed": 1337,
+
+      "time": "2:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": false,
+      "name": "BluB_mc_wide_window",
+
+      "checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "n_sequences": 100,
+      "output_dir": "samples/BluB_mc_wide_window",
+
+      "beta": 1.3,
+      "mc_block_size": 2,
+      "window_size": 20,
+      "num_resamples": 20,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 32,
+      "seed": 42,
+
+      "time": "3:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    }
+
+  ]
+}

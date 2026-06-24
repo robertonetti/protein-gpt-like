@@ -1,0 +1,107 @@
+{
+  "jobs": [
+
+    {
+      "enabled": true,
+      "name": "NfsA_steered_by_BluB",
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "steer_checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "steer_n_embd": 96,
+      "steer_n_head": 4,
+      "steer_n_layer": 4,
+
+      "lambda_steer": 1.0,
+
+      "n_sequences": 100,
+      "output_dir": "samples/NfsA_steered_by_BluB",
+
+      "beta": 1.0,
+      "mc_block_size": 2,
+      "window_size": 5,
+      "num_resamples": 10,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 32,
+      "seed": 1337,
+
+      "time": "3:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": true,
+      "name": "NfsA_steered_by_BluB_strong",
+
+      "checkpoint": "checkpoints/NfsA/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "steer_checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "steer_n_embd": 96,
+      "steer_n_head": 4,
+      "steer_n_layer": 4,
+
+      "lambda_steer": 5.0,
+
+      "n_sequences": 100,
+      "output_dir": "samples/NfsA_steered_by_BluB_strong",
+
+      "beta": 1.8,
+      "mc_block_size": 2,
+      "window_size": 5,
+      "num_resamples": 10,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 32,
+      "seed": 1337,
+
+      "time": "3:00:00",
+      "conda_env": "DCA",
+      "mem": "16G"
+    },
+
+    {
+      "enabled": false,
+      "name": "multifamily_steered_by_BluB",
+
+      "checkpoint": "checkpoints/multifamily/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "n_embd": 96,
+      "n_head": 4,
+      "n_layer": 4,
+
+      "steer_checkpoint": "checkpoints/BluB/NTR_GPT_L4_H4_E96/NTR_GPT_latest.pt",
+      "steer_n_embd": 96,
+      "steer_n_head": 4,
+      "steer_n_layer": 4,
+
+      "lambda_steer": 2.0,
+
+      "n_sequences": 200,
+      "output_dir": "samples/multifamily_steered_by_BluB",
+
+      "beta": 1.3,
+      "mc_block_size": 2,
+      "window_size": 10,
+      "num_resamples": 10,
+
+      "max_sequence_length": 261,
+      "block_size": 262,
+      "batch_size": 32,
+      "seed": 42,
+
+      "time": "4:00:00",
+      "conda_env": "DCA",
+      "mem": "24G"
+    }
+
+  ]
+}
